@@ -70,7 +70,7 @@ void NRF52Board::initWatchdogTimer(uint32_t timeout_seconds) {
   uint32_t ticks = (uint32_t)timeout_seconds * 32768UL;
 
   // init watchdog
-  nrf_wdt_behaviour_set(NRF_WDT, NRF_WDT_BEHAVIOUR_PAUSE_SLEEP_HALT);
+  nrf_wdt_behaviour_set(NRF_WDT, NRF_WDT_BEHAVIOUR_RUN_SLEEP);  // keep counting in sleep so a stuck sleep is caught; paused under a debugger
   nrf_wdt_reload_value_set(NRF_WDT, ticks);
   nrf_wdt_reload_request_enable(NRF_WDT, NRF_WDT_RR0);
 
