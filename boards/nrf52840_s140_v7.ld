@@ -35,4 +35,15 @@ SECTIONS
   } > RAM
 } INSERT AFTER .data;
 
+/* RAM that survives warm resets (RetainedRTCClock): startup does not initialise it, and
+ * at the start of application RAM the bootloader (RAM from 0x20008000) never writes to it.
+ * Empty unless something uses section(".noinit"). */
+SECTIONS
+{
+  .noinit (NOLOAD) :
+  {
+    KEEP(*(.noinit*))
+  } > RAM
+} INSERT BEFORE .data;
+
 INCLUDE "nrf52_common.ld"

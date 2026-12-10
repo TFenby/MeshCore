@@ -10,7 +10,12 @@ RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BU
 
 WRAPPER_CLASS radio_driver(radio, board);
 
+#ifdef NRF52_POWER_POLICY
+#include <helpers/nrf52/RetainedRTCClock.h>
+RetainedRTCClock fallback_clock;   // keeps time across the reboot that ends a hold
+#else
 VolatileRTCClock fallback_clock;
+#endif
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
 #ifdef ENV_INCLUDE_GPS
 NmeaGpsDriver gps_driver(Serial1);
