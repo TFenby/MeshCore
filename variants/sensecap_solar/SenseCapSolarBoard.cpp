@@ -4,6 +4,28 @@
 
 #include "SenseCapSolarBoard.h"
 
+#ifdef NRF52_POWER_POLICY
+#include "target.h"
+#include <helpers/nrf52/NRF52PowerPolicy.h>
+
+static NRF52PowerPolicy power_policy(board, rtc_clock);
+
+void SenseCapSolarBoard::attachDynamicPrefs(KeyValueStore* prefs) { power_policy.begin(prefs); }
+
+bool SenseCapSolarBoard::handleCommand(const char* command, uint32_t sender_timestamp, char* reply) {
+  return power_policy.handleCommand(command, sender_timestamp, reply);
+}
+
+void SenseCapSolarBoard::shutdownPeripherals() {
+#ifdef SENSECAP_SOLAR_WHITE_LED
+  whiteLedHeartbeatOff();   // stop/release the heartbeat PWM
+#endif
+  digitalWrite(LED_WHITE, LOW);
+  digitalWrite(LED_BLUE, LOW);
+  NRF52Board::shutdownPeripherals();
+}
+#endif // NRF52_POWER_POLICY
+
 #ifdef NRF52_POWER_MANAGEMENT
 const PowerMgtConfig power_config = {
   .lpcomp_ain_channel = PWRMGT_LPCOMP_AIN,
@@ -124,11 +146,6 @@ void SenseCapSolarBoard::updateWhiteStatusLed() {
   }
 }
 
-void SenseCapSolarBoard::loop() {
-  NRF52BoardDCDC::loop();   // base housekeeping (feeds the nRF52 watchdog)
-  updateWhiteStatusLed();
-}
-
 // `start ota` keeps WHITE on for as long as the application is advertising
 // its BLE OTA service. The heartbeat PWM is stopped and the pin released
 // first, so steady-on is a plain full-brightness GPIO drive (no PWM vs
@@ -144,3 +161,15 @@ bool SenseCapSolarBoard::startOTAUpdate(const char *id, char reply[]) {
   return started;
 }
 #endif  // SENSECAP_SOLAR_WHITE_LED
+
+#if defined(SENSECAP_SOLAR_WHITE_LED) || defined(NRF52_POWER_POLICY)
+void SenseCapSolarBoard::loop() {
+  NRF52BoardDCDC::loop();   // feeds the watchdog
+#ifdef NRF52_POWER_POLICY
+  power_policy.tick();      // may hold here (low battery or night window) and reboot later
+#endif
+#ifdef SENSECAP_SOLAR_WHITE_LED
+  updateWhiteStatusLed();
+#endif
+}
+#endif

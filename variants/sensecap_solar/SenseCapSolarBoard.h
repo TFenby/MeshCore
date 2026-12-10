@@ -3,6 +3,7 @@
 #include <MeshCore.h>
 #include <Arduino.h>
 #include <helpers/NRF52Board.h>
+#include <helpers/KeyValueStore.h>
 
 class SenseCapSolarBoard : public NRF52BoardDCDC {
 #ifdef SENSECAP_SOLAR_WHITE_LED
@@ -27,11 +28,20 @@ public:
   SenseCapSolarBoard() : NRF52Board("SENSECAP_SOLAR_OTA") {}
   void begin();
 
-#ifdef SENSECAP_SOLAR_WHITE_LED
-  // Runs the white-LED heartbeat; invoked by the example main loops via the
-  // existing board.loop() call (must chain to NRF52BoardDCDC::loop() to feed the watchdog).
+#if defined(SENSECAP_SOLAR_WHITE_LED) || defined(NRF52_POWER_POLICY)
+  // Feeds the watchdog, runs the battery policy and the white-LED heartbeat; invoked
+  // by the example main loops via the existing board.loop() call.
   void loop() override;
+#endif
+#ifdef SENSECAP_SOLAR_WHITE_LED
   bool startOTAUpdate(const char *id, char reply[]) override;
+#endif
+
+#ifdef NRF52_POWER_POLICY
+  // Runtime battery policy (helpers/nrf52/NRF52PowerPolicy.h): cutoff, eco tier, night window.
+  void attachDynamicPrefs(KeyValueStore* prefs);
+  bool handleCommand(const char* command, uint32_t sender_timestamp, char* reply) override;
+  void shutdownPeripherals() override;
 #endif
 
 #if defined(P_LORA_TX_LED)

@@ -43,7 +43,11 @@
 #define ADC_RESOLUTION          (12)
 
 // nRF52 power management settings
+#ifdef NRF52_POWER_POLICY
+#define PWRMGT_VOLTAGE_BOOTLOCK (0)    // boot lock off: NRF52PowerPolicy decides at runtime instead
+#else
 #define PWRMGT_VOLTAGE_BOOTLOCK (3300) // Won't boot below this voltage (mV)
+#endif
 #define PWRMGT_LPCOMP_AIN       (7)    // AIN7 = P0.31 = BATTERY_PIN
 #define PWRMGT_LPCOMP_REFSEL    (2)    // 3/8 VDD (~3.38-3.71V)
 
