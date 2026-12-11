@@ -111,11 +111,7 @@ void setup() {
 
   // send out initial zero hop Advertisement to the mesh
 #if ENABLE_ADVERT_ON_BOOT == 1
-  bool flood_advert = false;
-#ifdef SHUTDOWN_REASON_LOW_VOLTAGE   // nRF52: back from a low-battery hold, so tell the whole mesh
-  flood_advert = board.getShutdownReason() == SHUTDOWN_REASON_LOW_VOLTAGE;
-#endif
-  the_mesh.sendSelfAdvertisement(16000, flood_advert);
+  the_mesh.sendSelfAdvertisement(16000, false);
 #endif
 
   board.onBootComplete();

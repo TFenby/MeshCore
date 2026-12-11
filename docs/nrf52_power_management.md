@@ -224,7 +224,7 @@ A hold is not SYSTEMOFF. The radio is put to sleep and the MCU waits in System O
 minute to re-read the battery and the clock, and reboots when the policy says run. This avoids
 the LPCOMP wake, whose only usable step on this board is about 3.7 V. The watchdog keeps running
 during a hold. External (USB) power always means run. A hold needs three consecutive low
-readings, except at boot. After a low-battery hold the boot advert is sent as a flood.
+readings, except at boot.
 
 The clock survives the reboot (and watchdog or pin resets) through `RetainedRTCClock`; it is
 lost when power is removed, and the night window is ignored until the clock is set again.
