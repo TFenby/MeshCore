@@ -55,6 +55,7 @@ Open upstream pull requests that touch the same lines, as of December 2026:
 | PR | If it merges |
 |---|---|
 | #4004, #4049 | Carried verbatim; they drop out. |
-| #1962 | Conflict in `variants/sensecap_solar/target.cpp` (it gives the board its own retained clock). Decide which clock to keep. It also puts its variables in a section named `.noinit`, the name this branch's linker block collects. Its unset-clock default is 1 Mar 2026, which is above `PWRMGT_CLOCK_KNOWN_FLOOR`: an unset clock would then count as known and the night window would act on it. |
-| #2704 | Replays cleanly, but it reserves its own retained region at the start of RAM in the same linker script and adds the same 1 Mar 2026 default to `VolatileRTCClock`. Check the `.noinit` layout. |
+| #1962 | Conflict in `variants/sensecap_solar/target.cpp` (it gives the board its own retained clock, `NRF52RTCClock`). Keeping ours is the no-change resolution. Before adopting theirs: its unset-clock seed is 1 Mar 2026, above `PWRMGT_CLOCK_KNOWN_FLOOR`; it counts `millis()`, so it has the 28 h jump unless #3595 is in; its variables sit after `.bss`, inside the bootloader's RAM range, so test that the time survives a reboot and a DFU on the P1. It also names its section `.noinit`, which this branch's linker block collects. |
+| #2704 | Replays cleanly and changes nothing for the policy build. Its 8 retained bytes take `0x20006000` and ours move to `0x20006008`, both below the bootloader's reach (checked by building the two together). Its 1 Mar 2026 seed is in `VolatileRTCClock`, which the policy build does not use. |
+| #3595 | Replays cleanly. Fixes the stock clock's 28 h jump at 48.5 days of nRF52 uptime by counting RTOS ticks, as `RetainedRTCClock` already does. |
 | #3453, #2088 | Stale; neither merges into upstream `dev` today. #3453 defines `SenseCapSolarBoard::shutdownPeripherals()`, #2088 renames `PWRMGT_VOLTAGE_BOOTLOCK`. |
