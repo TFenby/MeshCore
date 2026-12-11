@@ -16,6 +16,11 @@
 #include <helpers/KeyValueStore.h>
 #include <helpers/PowerPolicy.h>
 
+// The hold loop feeds the watchdog every 10 s and relies on it to catch a hold that stops waking.
+#if !defined(WATCHDOG_TIMER_SECONDS) || WATCHDOG_TIMER_SECONDS <= 10
+#error "NRF52PowerPolicy needs the nRF52 watchdog running with a timeout above 10 s (WATCHDOG_TIMER_SECONDS)"
+#endif
+
 #define PWRMGT_CHECK_SECS   60
 #define PWRMGT_HOLD_VOTES   3     // consecutive readings needed to enter or leave a hold (TX sag, ADC noise)
 
