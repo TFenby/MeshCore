@@ -19,6 +19,9 @@ on:
         description: 'Rebase, test and build only; push nothing'
         type: boolean
         default: false
+  push:   # editing this workflow tests it: a dry run against upstream dev
+    branches: [automation]
+    paths: [.github/workflows/rebase-on-release.yml]
 
 permissions:
   contents: write   # push the branch and tags, create the release
@@ -29,7 +32,7 @@ concurrency: rebase-on-release
 env:
   UPSTREAM: https://github.com/meshcore-dev/MeshCore.git
   BRANCH: ${{ inputs.branch || 'p1-power-policy' }}
-  DRY_RUN: ${{ inputs.dry_run || false }}
+  DRY_RUN: ${{ inputs.dry_run || github.event_name == 'push' }}
   FIRMWARE: SenseCap_Solar_repeater   # PlatformIO env to build and release
   HOST_TEST: test_power_policy        # the branch's own host test
   MUST_CONTAIN: pwrmgt.night          # string that proves the patch is in the built firmware
@@ -50,7 +53,7 @@ jobs:
 
       - id: check
         env:
-          ONTO: ${{ inputs.onto }}
+          ONTO: ${{ inputs.onto || (github.event_name == 'push' && 'dev' || '') }}
         run: |
           onto=${ONTO:-$(git ls-remote --tags --refs "$UPSTREAM" 'repeater-v*' | sed 's|.*refs/tags/||' \
                          | grep -Ex 'repeater-v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -1)}
