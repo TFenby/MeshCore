@@ -208,6 +208,39 @@ DEBUG: PWRMGT: Boot voltage = 3450 mV (threshold = 3300 mV)
 DEBUG: PWRMGT: LPCOMP wake configured (AIN7, ref=3/8 VDD)
 ```
 
+## Runtime Battery Policy (opt-in)
+
+Boards built with `-D NRF52_POWER_POLICY=1` (currently the SenseCAP Solar repeater) replace the
+boot lock with a policy that is checked once a minute while running
+(`src/helpers/PowerPolicy.h`, `src/helpers/nrf52/NRF52PowerPolicy.h`):
+
+| Battery                | Behaviour                                                              |
+|------------------------|------------------------------------------------------------------------|
+| at or above `eco`      | Run 24/7                                                               |
+| `cutoff` up to `eco`   | Run, except during the nightly UTC window (only if the clock is set)   |
+| below `cutoff`         | Hold until the battery is back at `resume`                             |
+
+A hold is not SYSTEMOFF. The radio is put to sleep and the MCU waits in System ON, wakes every
+minute to re-read the battery and the clock, and reboots when the policy says run. This avoids
+the LPCOMP wake, whose only usable step on this board is about 3.7 V. The watchdog keeps running
+during a hold. External (USB) power always means run. A hold needs three consecutive low
+readings, except at boot. After a low-battery hold the boot advert is sent as a flood.
+
+The clock survives the reboot (and watchdog or pin resets) through `RetainedRTCClock`; it is
+lost when power is removed, and the night window is ignored until the clock is set again.
+
+| Command                                         | Description                                                                    |
+|-------------------------------------------------|--------------------------------------------------------------------------------|
+| `get pwrmgt.volts`                              | Returns `cutoff,resume,eco` in mV (default `3000,3100,3600`)                    |
+| `set pwrmgt.volts <cutoff> <resume> <eco>`      | Cutoff 2900-3400, resume >= cutoff+50, eco >= resume. `set pwrmgt.volts 0` disables the policy |
+| `get pwrmgt.night`                              | Returns the night window, or `off` (default)                                   |
+| `set pwrmgt.night <HHMM> <HHMM>`                | Start and end in UTC. Equal values turn it off                                 |
+| `get pwrmgt.state`                              | `run-full` or `run-eco`, battery mV, clock known or unknown, external power    |
+| `set pwrmgt.fake <mV> <secs>`                   | Serial console only. Pretend to be on battery at this voltage, for testing     |
+
+After a low-battery hold, `get pwrmgt.bootreason` shows `Shutdown: Low Voltage`; after a night
+hold it shows a plain `Soft Reset`.
+
 ## Phase 2 (Planned)
 
 - Runtime voltage monitoring
