@@ -36,17 +36,22 @@ inline bool powerInWindow(uint32_t utc, uint16_t start, uint16_t end) {
   return start > end && (m >= start || m < end);   // wraps midnight; equal = off
 }
 
-// The battery protector trips at 2.8 V, so a cutoff below 2900 leaves no margin.
+// Bounds keep a mistyped setting (it can arrive over the mesh) from parking the node:
+// the battery protector trips at 2.8 V, so a cutoff below 2900 leaves no margin; resume and
+// eco + hysteresis must be voltages a charged pack actually reaches; and a night window
+// longer than 12 hours is refused.
 inline bool powerCfgValid(const PowerPolicyCfg& c) {
   if (c.night_start >= 1440 || c.night_end >= 1440) return false;
+  if ((c.night_end + 1440 - c.night_start) % 1440 > 720) return false;
   if (c.cutoff_mv == 0) return true;
   return c.cutoff_mv >= 2900 && c.cutoff_mv <= 3400
-      && c.resume_mv >= c.cutoff_mv + 50
-      && c.eco_mv >= c.resume_mv && c.eco_mv <= 4200;
+      && c.resume_mv >= c.cutoff_mv + 50 && c.resume_mv <= 3700
+      && c.eco_mv >= c.resume_mv && c.eco_mv <= 4000;
 }
 
-// prev supplies the hysteresis. Pass PWR_HOLD_LOW at boot and while holding, so that
-// leaving a hold and booting afterwards use the same thresholds (no reboot loop).
+// prev supplies the hysteresis. Whoever ends a hold must pass the same prev that the boot
+// after it will pass, so that the node it reboots into does not hold again:
+// PWR_HOLD_LOW for a low-battery hold or a cold boot, PWR_RUN_ECO for a night hold.
 inline PowerState powerEvaluate(uint16_t mv, bool external, uint32_t utc,
                                 const PowerPolicyCfg& c, PowerState prev) {
   // fail open: disabled, on external power, or an implausible ADC reading

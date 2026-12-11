@@ -141,6 +141,7 @@ const char* NRF52Board::getShutdownReasonString(uint8_t reason) {
   switch (reason) {
     case SHUTDOWN_REASON_NONE:         return "None";
     case SHUTDOWN_REASON_LOW_VOLTAGE:  return "Low Voltage";
+    case SHUTDOWN_REASON_SCHEDULE:     return "Night Schedule";
     case SHUTDOWN_REASON_USER:         return "User Request";
     case SHUTDOWN_REASON_BOOT_PROTECT: return "Boot Protection";
   }

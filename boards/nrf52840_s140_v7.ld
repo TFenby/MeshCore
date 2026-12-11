@@ -36,7 +36,9 @@ SECTIONS
 } INSERT AFTER .data;
 
 /* RAM that survives warm resets (RetainedRTCClock): startup does not initialise it, and
- * at the start of application RAM the bootloader (RAM from 0x20008000) never writes to it.
+ * the bootloader (which writes only from 0x20007F7C up) leaves the start of application
+ * RAM alone. It sits below __data_start__, which Bluefruit hands to the SoftDevice as the
+ * application RAM base, so it must not be written while the SoftDevice is enabled.
  * Empty unless something uses section(".noinit"). */
 SECTIONS
 {
