@@ -96,7 +96,7 @@ jobs:
           git fetch -q --tags "$UPSTREAM" '+refs/heads/*:refs/remotes/upstream/*'
           git rev-parse -q --verify "$ONTO^{commit}" >/dev/null || ONTO=upstream/$ONTO
           onto=$(git rev-parse --verify "$ONTO^{commit}")
-          echo "OLD=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          old=$(git rev-parse HEAD); echo "OLD=$old" >> "$GITHUB_ENV"   # GITHUB_ENV is for the later steps
           name=${ONTO#upstream/}; name=${name//\//-}
           echo "TAG=$BRANCH/$name" >> "$GITHUB_ENV"
           echo "VERSION=${name#repeater-}" >> "$GITHUB_ENV"
@@ -123,7 +123,7 @@ jobs:
           fi
           {
             echo "### \`$BRANCH\`: \`$base\` -> \`$ONTO\`"
-            echo "Carried $(git rev-list --count "$onto"..HEAD) of $(git rev-list --count "$base".."$OLD") commits; the rest are upstream now."
+            echo "Carried $(git rev-list --count "$onto"..HEAD) of $(git rev-list --count "$base".."$old") commits; the rest are upstream now."
             git log --reverse --format='- %h %s' "$onto"..HEAD
           } | tee "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
 
