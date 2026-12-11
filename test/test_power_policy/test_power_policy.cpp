@@ -60,6 +60,38 @@ TEST(PowerPolicy, ConfigBounds) {
   c = CFG; c.resume_mv = 3049; EXPECT_FALSE(powerCfgValid(c));
   c = CFG; c.eco_mv = 3099;    EXPECT_FALSE(powerCfgValid(c));
   c = CFG; c.night_end = 1440; EXPECT_FALSE(powerCfgValid(c));
+  // settings that would park the node: unreachable resume or eco, or a night longer than 12 h
+  c = CFG; c.resume_mv = 3701; c.eco_mv = 3800; EXPECT_FALSE(powerCfgValid(c));
+  c = CFG; c.eco_mv = 4001;    EXPECT_FALSE(powerCfgValid(c));
+  c = CFG; c.night_start = 1; c.night_end = 0;        EXPECT_FALSE(powerCfgValid(c));   // 23 h 59 min
+  c = CFG; c.night_start = 22 * 60; c.night_end = 10 * 60; EXPECT_TRUE(powerCfgValid(c));   // 12 h, wrapping
+  c = CFG; c.cutoff_mv = 3400; c.resume_mv = 3700; c.eco_mv = 4000; EXPECT_TRUE(powerCfgValid(c));
+}
+
+TEST(PowerPolicy, NightHoldEndsOnEcoThresholds) {
+  // In the cutoff..resume band a night hold must end at the window end, not wait for resume_mv.
+  // The firmware evaluates a night hold, and the boot after it, with prev = PWR_RUN_ECO.
+  EXPECT_EQ(PWR_HOLD_NIGHT, powerEvaluate(3050, false, NIGHT, CFG, PWR_RUN_ECO));
+  EXPECT_EQ(PWR_RUN_ECO,    powerEvaluate(3050, false, DAY + 11 * 3600, CFG, PWR_RUN_ECO));
+  EXPECT_EQ(PWR_HOLD_LOW,   powerEvaluate(3050, false, DAY + 11 * 3600, CFG, PWR_HOLD_LOW));   // a low hold still needs resume
+  EXPECT_EQ(PWR_HOLD_LOW,   powerEvaluate(2999, false, NIGHT, CFG, PWR_RUN_ECO));              // low battery outranks night
+}
+
+TEST(PowerPolicy, AHoldDecidedWhileRunningIsStillAHoldOnceHolding) {
+  // tick() decides with prev = FULL or ECO; the hold loop then re-evaluates with prev =
+  // HOLD_LOW (low battery) or RUN_ECO (night). If those ever disagreed for the same inputs
+  // the node would bounce: hold, reboot, run, hold.
+  const PowerState running[] = { PWR_RUN_FULL, PWR_RUN_ECO };
+  for (uint16_t mv = 2800; mv <= 4300; mv++) {
+    for (uint32_t t = DAY; t < DAY + 86400; t += 600) {
+      for (PowerState prev : running) {
+        PowerState s = powerEvaluate(mv, false, t, CFG, prev);
+        if (!powerIsHold(s)) continue;
+        PowerState in_hold = powerEvaluate(mv, false, t, CFG, s == PWR_HOLD_LOW ? PWR_HOLD_LOW : PWR_RUN_ECO);
+        ASSERT_EQ(s, in_hold) << "mv=" << mv << " t=" << t << " prev=" << (int)prev;
+      }
+    }
+  }
 }
 
 int main(int argc, char** argv) {

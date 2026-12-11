@@ -2,6 +2,11 @@
 
 #include <Mesh.h>
 #include <Arduino.h>
+#include <nrf_sdm.h>
+
+// Times before this (Jun 2025) are an unset clock still counting up from its default.
+// They are never restored, so an unset clock cannot creep into looking set.
+#define RETAINED_CLOCK_MIN  1750000000UL
 
 // Wall clock for nRF52 boards without an RTC chip. Like VolatileRTCClock, but the time
 // survives warm resets (soft, watchdog, pin) in the .noinit section that
@@ -15,10 +20,22 @@ class RetainedRTCClock : public mesh::RTCClock {
   uint64_t ticks;
   TickType_t prev;
 
-  void save() { Saved& s = saved(); s.secs = getCurrentTime(); s.inv = ~s.secs; }
+  void save() {
+    uint32_t now = getCurrentTime();
+    Saved& s = saved();
+    if (s.secs == now && s.inv == ~now) return;   // once a second is enough
+    // .noinit lies just below the RAM base handed to the SoftDevice, which write-protects
+    // everything under it while enabled (during `start ota`). Leave it alone then.
+    uint8_t sd_enabled = 0;
+    sd_softdevice_is_enabled(&sd_enabled);
+    if (sd_enabled) return;
+    s.secs = now; s.inv = ~now;
+  }
 public:
   RetainedRTCClock() : base_time(1715770351), ticks(0), prev(xTaskGetTickCount()) {   // 15 May 2024, as VolatileRTCClock
-    if (saved().inv == ~saved().secs) base_time = saved().secs;
+    // RESETREAS == 0 is a power-on or brown-out reset: RAM cannot be trusted, even if it looks intact.
+    const Saved& s = saved();
+    if (NRF_POWER->RESETREAS != 0 && s.inv == ~s.secs && s.secs >= RETAINED_CLOCK_MIN) base_time = s.secs;
   }
   uint32_t getCurrentTime() override { return base_time + (uint32_t)(ticks / configTICK_RATE_HZ); }
   void setCurrentTime(uint32_t time) override { base_time = time; ticks = 0; prev = xTaskGetTickCount(); save(); }
@@ -27,6 +44,6 @@ public:
     TickType_t now = xTaskGetTickCount();
     ticks += (TickType_t)(now - prev);
     prev = now;
-    save();   // every tick: a watchdog reset gives no chance to save first
+    save();   // on every tick, since a watchdog reset gives no chance to save first
   }
 };

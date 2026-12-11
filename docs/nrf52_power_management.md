@@ -210,9 +210,10 @@ DEBUG: PWRMGT: LPCOMP wake configured (AIN7, ref=3/8 VDD)
 
 ## Runtime Battery Policy (opt-in)
 
-Boards built with `-D NRF52_POWER_POLICY=1` (currently the SenseCAP Solar repeater) replace the
-boot lock with a policy that is checked once a minute while running
-(`src/helpers/PowerPolicy.h`, `src/helpers/nrf52/NRF52PowerPolicy.h`):
+A board opts in by owning an `NRF52PowerPolicy` and being built with `-D NRF52_POWER_POLICY=1`
+(currently only the SenseCAP Solar repeater). It replaces the boot lock with a policy that is
+checked once a minute while running (`src/helpers/PowerPolicy.h`,
+`src/helpers/nrf52/NRF52PowerPolicy.h`):
 
 | Battery                | Behaviour                                                              |
 |------------------------|------------------------------------------------------------------------|
@@ -220,26 +221,37 @@ boot lock with a policy that is checked once a minute while running
 | `cutoff` up to `eco`   | Run, except during the nightly UTC window (only if the clock is set)   |
 | below `cutoff`         | Hold until the battery is back at `resume`                             |
 
-A hold is not SYSTEMOFF. The radio is put to sleep and the MCU waits in System ON, wakes every
-minute to re-read the battery and the clock, and reboots when the policy says run. This avoids
-the LPCOMP wake, whose only usable step on this board is about 3.7 V. The watchdog keeps running
-during a hold. External (USB) power always means run. A hold needs three consecutive low
-readings, except at boot.
+Details that matter in the field:
 
-The clock survives the reboot (and watchdog or pin resets) through `RetainedRTCClock`; it is
-lost when power is removed, and the night window is ignored until the clock is set again.
+- Leaving the eco tier needs `eco` + 100 mV. A cold boot or a reboot starts in the lower state:
+  it needs `resume` to run at all, and `eco` + 100 mV to run through the night.
+- Entering and leaving a hold each need three consecutive readings a minute apart, so a hold
+  ends about three minutes after its condition clears. The check at boot is immediate.
+- External (USB) power, or a battery reading of 1000 mV or less, always means run.
+- A night hold ends when the window ends (the battery only has to be above `cutoff`).
+- While `start ota` is waiting for a connection the night window is ignored. A low battery
+  still wins: the node reboots, which ends the OTA wait, and then holds.
+- "Clock set" means a time after June 2025, the default of an unset clock being 2024.
+
+A hold is not SYSTEMOFF. The radio is put to sleep and the MCU waits in System ON, wakes every
+10 seconds to feed the watchdog and every minute to re-read the battery and the clock, and
+reboots when the policy says run. This avoids the LPCOMP wake, whose only usable step on this
+board is about 3.7 V.
+
+The clock survives that reboot (and other warm resets) through `RetainedRTCClock`. It is lost
+when power is removed or after `poweroff`, and the night window is ignored until it is set again.
 
 | Command                                         | Description                                                                    |
 |-------------------------------------------------|--------------------------------------------------------------------------------|
 | `get pwrmgt.volts`                              | Returns `cutoff,resume,eco` in mV (default `3000,3100,3600`)                    |
-| `set pwrmgt.volts <cutoff> <resume> <eco>`      | Cutoff 2900-3400, resume >= cutoff+50, eco >= resume. `set pwrmgt.volts 0` disables the policy |
+| `set pwrmgt.volts <cutoff> <resume> <eco>`      | Cutoff 2900-3400, resume from cutoff+50 to 3700, eco from resume to 4000. `set pwrmgt.volts 0` disables the policy |
 | `get pwrmgt.night`                              | Returns the night window, or `off` (default)                                   |
-| `set pwrmgt.night <HHMM> <HHMM>`                | Start and end in UTC. Equal values turn it off                                 |
-| `get pwrmgt.state`                              | `run-full` or `run-eco`, battery mV, clock known or unknown, external power    |
+| `set pwrmgt.night <HHMM> <HHMM>`                | Start and end in UTC, at most 12 hours. Equal values turn it off                |
+| `get pwrmgt.state`                              | `run-full`, `run-eco` or `off`; battery mV; clock known or unknown; external power |
 | `set pwrmgt.fake <mV> <secs>`                   | Serial console only. Pretend to be on battery at this voltage, for testing     |
 
 After a low-battery hold, `get pwrmgt.bootreason` shows `Shutdown: Low Voltage`; after a night
-hold it shows a plain `Soft Reset`.
+hold, `Shutdown: Night Schedule`.
 
 ## Phase 2 (Planned)
 

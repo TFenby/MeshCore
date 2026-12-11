@@ -85,6 +85,7 @@ public:
 #endif
 
 #ifdef NRF52_POWER_MANAGEMENT
+    shutdownPeripherals();   // radio to sleep, GPS off: initiateShutdown() goes straight to SYSTEMOFF
     initiateShutdown(SHUTDOWN_REASON_USER);
 #else
     NRF52Board::powerOff();
