@@ -46,15 +46,19 @@ gh secret set PUSH_KEY < key && rm key key.pub
 
 ## Keeping the branch easy to carry
 
-- Carry an upstream pull request as a verbatim `git cherry-pick -x` of its commits, not as a rewrite of the same
-  idea. Verbatim picks disappear on their own once upstream merges them; a rewrite conflicts with the original.
+- The workflow only replays commits. It never resolves a conflict, however small: anything that does not apply
+  cleanly stops the run for a person.
+- Prefer matching an upstream pull request's idea and rough shape in our own code over cherry-picking it, above all
+  when the PR is old or still being reworked. The cost is a conflict to resolve by hand when upstream merges its
+  version. Cherry-pick verbatim (`git cherry-pick -x`) only a small, stable patch; those drop out on their own once
+  upstream merges them unchanged.
 - Keep new code in new files and hooks into upstream files to a line or two.
 
 Open upstream pull requests that touch the same lines, as of December 2026:
 
 | PR | If it merges |
 |---|---|
-| #4004, #4049 | Carried verbatim; they drop out. |
+| #4004, #4049 | Carried verbatim (one line and six lines); they drop out if merged unchanged, and conflict if merged changed. |
 | #1962 | Conflict in `variants/sensecap_solar/target.cpp` (it gives the board its own retained clock, `NRF52RTCClock`). Keeping ours is the no-change resolution. Before adopting theirs: its unset-clock seed is 1 Mar 2026, above `PWRMGT_CLOCK_KNOWN_FLOOR`; it counts `millis()`, so it has the 28 h jump unless #3595 is in; its variables sit after `.bss`, inside the bootloader's RAM range, so test that the time survives a reboot and a DFU on the P1. It also names its section `.noinit`, which this branch's linker block collects. |
 | #2704 | Replays cleanly and changes nothing for the policy build. Its 8 retained bytes take `0x20006000` and ours move to `0x20006008`, both below the bootloader's reach (checked by building the two together). Its 1 Mar 2026 seed is in `VolatileRTCClock`, which the policy build does not use. |
 | #3595 | Replays cleanly. Fixes the stock clock's 28 h jump at 48.5 days of nRF52 uptime by counting RTOS ticks, as `RetainedRTCClock` already does. |
