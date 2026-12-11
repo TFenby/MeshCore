@@ -58,6 +58,7 @@ public:
     int adcvalue = 0;
     analogReadResolution(12);
     analogReference(AR_INTERNAL_3_0);
+    analogSampleTime(20);   // the 1M/510k divider is ~335 kOhm: the default 3 us is rated for 10 kOhm, 20 us for 400 kOhm
     delay(10);
     adcvalue = analogRead(BATTERY_PIN);
     return (adcvalue * ADC_MULTIPLIER * AREF_VOLTAGE) / 4.096;
