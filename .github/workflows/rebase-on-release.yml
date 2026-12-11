@@ -1,0 +1,165 @@
+name: Rebase onto upstream release
+
+# Carries a patch branch of this fork forward onto each new upstream MeshCore release:
+# replay the patches -> host test -> build -> push the branch, a tag and a draft release
+# holding the firmware. A conflict, a failing test or a failing build fails the run and
+# pushes nothing. See README.md.
+
+on:
+  schedule:
+    - cron: '23 7 * * *'   # daily; upstream releases about every two months
+  workflow_dispatch:
+    inputs:
+      onto:
+        description: 'Upstream tag, branch or commit to rebase onto (blank: latest repeater-vX.Y.Z)'
+      branch:
+        description: 'Branch to carry forward'
+        default: p1-power-policy
+      dry_run:
+        description: 'Rebase, test and build only; push nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # push the branch and tags, create the release
+  actions: write    # keep-alive
+
+concurrency: rebase-on-release
+
+env:
+  UPSTREAM: https://github.com/meshcore-dev/MeshCore.git
+  BRANCH: ${{ inputs.branch || 'p1-power-policy' }}
+  DRY_RUN: ${{ inputs.dry_run || false }}
+  FIRMWARE: SenseCap_Solar_repeater   # PlatformIO env to build and release
+  HOST_TEST: test_power_policy        # the branch's own host test
+  MUST_CONTAIN: pwrmgt.night          # string that proves the patch is in the built firmware
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  # A few seconds a day: is there a release this branch has not been carried onto?
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      onto: ${{ steps.check.outputs.onto }}
+    steps:
+      - name: Keep the schedule alive
+        # GitHub disables scheduled workflows in a public repo after 60 days without activity.
+        run: |
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/rebase-on-release.yml/enable" \
+            || echo "::warning::keep-alive call failed"
+
+      - id: check
+        env:
+          ONTO: ${{ inputs.onto }}
+        run: |
+          onto=${ONTO:-$(git ls-remote --tags --refs "$UPSTREAM" 'repeater-v*' | sed 's|.*refs/tags/||' \
+                         | grep -Ex 'repeater-v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -1)}
+          [ -n "$onto" ] || { echo "::error::no release tag found at $UPSTREAM"; exit 1; }
+          tag=$BRANCH/${onto//\//-}
+          refs=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+                   "refs/heads/$BRANCH" "refs/tags/$tag" "refs/tags/$tag-failed")
+          sha() { awk -v r="$1" '$2 == r { print $1 }' <<<"$refs"; }
+          if [ "$DRY_RUN" != true ]; then
+            if [ -n "$(sha "refs/tags/$tag")" ]; then
+              echo "$tag exists: $BRANCH is already published for $onto." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+            # A scheduled run that failed is not retried until the branch moves (or someone runs it by hand).
+            failed=$(sha "refs/tags/$tag-failed")
+            if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -n "$failed" ] && [ "$failed" = "$(sha "refs/heads/$BRANCH")" ]; then
+              echo "Carrying $BRANCH onto $onto failed before and the branch has not changed since." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+          fi
+          echo "onto=$onto" >> "$GITHUB_OUTPUT"
+
+  rebase:
+    needs: check
+    if: needs.check.outputs.onto
+    runs-on: ubuntu-latest
+    env:
+      ONTO: ${{ needs.check.outputs.onto }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          # GITHUB_TOKEN may not push commits that change .github/workflows, which upstream
+          # releases often do. A write deploy key in this secret can; without it the token is used.
+          ssh-key: ${{ secrets.PUSH_KEY }}
+
+      - name: Replay the patches onto ${{ env.ONTO }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch -q --tags "$UPSTREAM" '+refs/heads/*:refs/remotes/upstream/*'
+          git rev-parse -q --verify "$ONTO^{commit}" >/dev/null || ONTO=upstream/$ONTO
+          onto=$(git rev-parse --verify "$ONTO^{commit}")
+          echo "OLD=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          name=${ONTO#upstream/}; name=${name//\//-}
+          echo "TAG=$BRANCH/$name" >> "$GITHUB_ENV"
+          echo "VERSION=${name#repeater-}" >> "$GITHUB_ENV"
+
+          if git merge-base --is-ancestor "$onto" HEAD; then
+            echo "$BRANCH already contains $ONTO (carried by hand); building it as it is." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # ponytail: assumes the branch sits on a release tag; everything after that tag is ours.
+          base=$(git describe --tags --abbrev=0 --match 'repeater-v[0-9]*')
+          # Ours, minus commits whose exact patch upstream now has (upstream PRs carried with cherry-pick -x).
+          picks=$(git cherry "$onto" HEAD "$base" | sed -n 's/^+ //p')
+          [ -n "$picks" ] || { echo "::error::every commit on $BRANCH is already in $ONTO"; exit 1; }
+          git checkout -q --detach "$onto"
+          if ! git cherry-pick --empty=drop $picks; then
+            {
+              echo "### Conflict carrying \`$BRANCH\` from \`$base\` onto \`$ONTO\`"
+              echo "Stopped at \`$(git log -1 --format='%h %s' CHERRY_PICK_HEAD)\`. Unmerged:"
+              git diff --name-only --diff-filter=U | sed 's/^/- /'
+            } >> "$GITHUB_STEP_SUMMARY"
+            git --no-pager diff   # the conflict itself, for the log
+            exit 1
+          fi
+          {
+            echo "### \`$BRANCH\`: \`$base\` -> \`$ONTO\`"
+            echo "Carried $(git rev-list --count "$onto"..HEAD) of $(git rev-list --count "$base".."$OLD") commits; the rest are upstream now."
+            git log --reverse --format='- %h %s' "$onto"..HEAD
+          } | tee "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # Upstream's own action, from the tree just rebased onto, so the toolchain follows upstream.
+      - uses: ./.github/actions/setup-build-environment
+
+      - name: Host test
+        run: pio test -e native -f "$HOST_TEST"
+
+      - name: Build
+        run: |
+          FIRMWARE_VERSION=$VERSION bash build.sh build-firmware "$FIRMWARE"
+          grep -aq "$MUST_CONTAIN" ".pio/build/$FIRMWARE/firmware.elf" \
+            || { echo "::error::built firmware does not contain '$MUST_CONTAIN': the patch is no longer compiled in"; exit 1; }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: out
+
+      - name: Publish
+        if: env.DRY_RUN != 'true'
+        run: |
+          git tag "$TAG"
+          # Keep the old tip reachable if no tag holds it.
+          [ -n "$(git tag --contains "$OLD")" ] || git tag "$TAG-replaces" "$OLD"
+          git push --atomic --force-with-lease="refs/heads/$BRANCH:$OLD" origin "HEAD:refs/heads/$BRANCH" \
+              $(git for-each-ref --format='%(refname)' "refs/tags/$TAG" "refs/tags/$TAG-replaces") \
+            || { echo "::error::push refused. If the message above mentions 'workflows' permission, this release changes .github/workflows and the PUSH_KEY deploy key is needed (README.md)."; exit 1; }
+          git push -q origin ":refs/tags/$TAG-failed" 2>/dev/null || true
+          cd "$RUNNER_TEMP"; out=$GITHUB_WORKSPACE/out
+          [ -s notes.md ] || echo "Built from \`$BRANCH\` as pushed, on \`$ONTO\`." > notes.md
+          printf '\nFirmware `%s-%s` for %s. Built and host-tested by CI only: not run on hardware.\n' \
+            "$VERSION" "$(git -C "$GITHUB_WORKSPACE" rev-parse --short HEAD)" "$FIRMWARE" >> notes.md
+          gh release create "$TAG" "$out"/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$BRANCH on $ONTO" --notes-file notes.md
+
+      - name: Remember a failed scheduled run
+        if: failure() && github.event_name == 'schedule'
+        run: |
+          [ -n "$TAG" ] || exit 0   # failed before there was anything to carry
+          git tag -f "$TAG-failed" "$OLD"
+          git push -f origin "refs/tags/$TAG-failed"
