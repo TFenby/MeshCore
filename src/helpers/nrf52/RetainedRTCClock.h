@@ -10,7 +10,8 @@
 
 // Wall clock for nRF52 boards without an RTC chip. Like VolatileRTCClock, but the time
 // survives warm resets (soft, watchdog, pin) in the .noinit section that
-// boards/nrf52840_s140_v7.ld places at the start of RAM. Still lost when power is removed.
+// boards/nrf52840_s140_v7.ld places at the start of RAM. Lost once power has been off long
+// enough for RAM to decay; a brown-out short enough to leave RAM intact keeps it.
 // Counts RTOS ticks rather than millis(), which wraps after about 48.5 days on this core.
 class RetainedRTCClock : public mesh::RTCClock {
   struct Saved { uint32_t secs, inv; };
@@ -33,9 +34,9 @@ class RetainedRTCClock : public mesh::RTCClock {
   }
 public:
   RetainedRTCClock() : base_time(1715770351), ticks(0), prev(xTaskGetTickCount()) {   // 15 May 2024, as VolatileRTCClock
-    // RESETREAS == 0 is a power-on or brown-out reset: RAM cannot be trusted, even if it looks intact.
+    // The inverse copy is the whole validity check: decayed or never-written RAM will not match it.
     const Saved& s = saved();
-    if (NRF_POWER->RESETREAS != 0 && s.inv == ~s.secs && s.secs >= RETAINED_CLOCK_MIN) base_time = s.secs;
+    if (s.inv == ~s.secs && s.secs >= RETAINED_CLOCK_MIN) base_time = s.secs;
   }
   uint32_t getCurrentTime() override { return base_time + (uint32_t)(ticks / configTICK_RATE_HZ); }
   void setCurrentTime(uint32_t time) override { base_time = time; ticks = 0; prev = xTaskGetTickCount(); save(); }
